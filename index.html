@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="zh-Hant"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>神經網路遊樂場 Neural Playground</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,"Noto Sans TC",sans-serif;background:#0b0f1a;color:#e8ecf6}
+header{padding:20px 16px 4px;max-width:1100px;margin:auto}h1{margin:0;font-size:clamp(24px,5vw,38px)}
+.sub{color:#9aa7c2;margin:6px 0 14px;line-height:1.6}
+main{max-width:1100px;margin:auto;padding:0 16px 24px;display:grid;gap:14px}
+.card{background:#131a2c;border:1px solid #263352;border-radius:16px;padding:16px;box-shadow:0 8px 30px rgba(0,0,0,.35)}
+.grid{display:grid;grid-template-columns:1fr;gap:14px}@media(min-width:860px){.grid{grid-template-columns:1.25fr .75fr}}
+canvas{width:100%;height:auto;display:block;border-radius:12px;background:#0d1322}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+button,select,input[type=range]{accent-color:#f5a623}
+button{background:#1d2947;color:#e8ecf6;border:1px solid #34497a;border-radius:10px;padding:9px 14px;cursor:pointer;font-size:15px}
+button:hover{background:#273863}button.on{background:#f5a623;color:#1a1200;border-color:#f5a623;font-weight:700}
+button.primary{background:#2fbf9b;color:#04231b;border-color:#2fbf9b;font-weight:700}
+label{color:#b9c4dd;font-size:14px;display:flex;gap:6px;align-items:center}
+select{background:#0d1322;color:#e8ecf6;border:1px solid #34497a;border-radius:8px;padding:8px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;text-align:center}
+.stat{background:#0d1322;border-radius:12px;padding:10px 4px}.stat b{display:block;font-size:20px;color:#ffd166}.stat span{font-size:12px;color:#9aa7c2}
+.legend{font-size:13px;color:#9aa7c2}.dot{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:-1px}
+footer{max-width:1100px;margin:auto;padding:0 16px 32px;color:#7d8aa8;font-size:13px;line-height:1.7}
+h2{margin:0 0 10px;font-size:18px}.val{color:#ffd166;font-weight:700;min-width:2.2em}
+</style></head><body>
+<header><h1>🧠 神經網路遊樂場</h1>
+<p class="sub">從零手寫反向傳播（backpropagation）訓練多層感知器（MLP）做二維分類。換資料集、加神經元、調學習率，即時看決策邊界如何被「學」出來。</p></header>
+<main>
+<div class="grid">
+<section class="card"><h2>決策邊界</h2>
+<canvas id="board" width="560" height="560" aria-label="決策邊界熱圖"></canvas>
+<p class="legend"><span class="dot" style="background:#ff9f43"></span> 類別 1　<span class="dot" style="background:#3ec6e0"></span> 類別 0　背景底色＝模型預測機率（越橘越偏 1、越藍越偏 0）</p>
+<div class="stats">
+<div class="stat"><b id="stEpoch">0</b><span>Epoch</span></div>
+<div class="stat"><b id="stLoss">—</b><span>Loss (BCE)</span></div>
+<div class="stat"><b id="stAcc">—</b><span>準確率</span></div>
+<div class="stat"><b id="stParams">—</b><span>參數數量</span></div></div>
+</section>
+<div style="display:grid;gap:14px;align-content:start">
+<section class="card"><h2>訓練控制</h2>
+<div class="row" id="dsRow"></div>
+<div class="row">
+<button id="btnPlay" class="primary">▶ 開始訓練</button>
+<button id="btnStep">⏭ 單步 (1 epoch)</button>
+<button id="btnStep10">⏩ +50 epochs</button>
+<button id="btnReset">↺ 重置權重</button></div>
+<div class="row"><label>隱藏層數 <select id="selLayers"><option value="1">1 層</option><option value="2" selected>2 層</option><option value="3">3 層</option></select></label>
+<label>每層神經元 <input id="rngNeurons" type="range" min="2" max="12" step="1" value="6"><span class="val" id="vNeurons">6</span></label></div>
+<div class="row"><label>學習率 <input id="rngLr" type="range" min="-3" max="0" step="0.1" value="-1"><span class="val" id="vLr">0.10</span></label>
+<label>啟動函數 <select id="selAct"><option value="tanh" selected>tanh</option><option value="relu">ReLU</option><option value="sigmoid">sigmoid</option></select></label></div>
+<div class="row"><label>資料雜訊 <input id="rngNoise" type="range" min="0" max="0.5" step="0.05" value="0.1"><span class="val" id="vNoise">0.10</span></label>
+<label>樣本數 <select id="selN"><option>100</option><option selected>200</option><option>400</option></select></label></div>
+<p class="legend">提示：螺旋需要較多神經元與較高學習率；學習率太高 loss 會震盪甚至爆炸，太低則學得很慢。</p>
+</section>
+<section class="card"><h2>Loss / 準確率曲線</h2><canvas id="chart" width="520" height="220"></canvas>
+<p class="legend"><span style="color:#ff9f43">— Loss</span>　<span style="color:#2fbf9b">— 準確率</span></p></section>
+<section class="card"><h2>網路權重</h2><canvas id="net" width="520" height="300"></canvas>
+<p class="legend">線粗細＝權重絕對值，<span style="color:#ff9f43">橘＝正權重</span>、<span style="color:#3ec6e0">藍＝負權重</span>；圓圈大小＝偏差（bias）絕對值。</p></section>
+</div></div>
+<section class="card"><h2>它怎麼學？</h2>
+<p class="legend" style="font-size:14px;line-height:1.8">前向傳播：每一層做 z = W·a + b，再套啟動函數；輸出層用 sigmoid 把分數壓成機率。損失用二元交叉熵（BCE）。反向傳播用鏈鎖律逐層算出每個權重對 loss 的梯度，再以 SGD（每 epoch 洗牌、逐筆更新）沿負梯度方向走一小步：w ← w − lr·∂L/∂w。背景熱圖是把整個平面切成格子、逐格餵給模型得到的預測機率。</p></section>
+</main>
+<footer>免責聲明：本網站為非營利教育／資訊用途的互動示範，所有運算皆在本機瀏覽器執行、不上傳任何資料；結果僅供學習參考，不構成任何專業建議。</footer>
+<script>
+'use strict';
+/* ---------- deterministic RNG ---------- */
+function mulberry32(seed){let a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function gauss(rng){let u=0,v=0;while(!u)u=rng();while(!v)v=rng();return Math.sqrt(-2*Math.log(u))*Math.cos(2*Math.PI*v);}
+/* ---------- activations ---------- */
+const ACTIVATIONS={
+ tanh:{f:x=>Math.tanh(x),d:y=>1-y*y},
+ relu:{f:x=>x>0?x:0,d:(y,x)=>x>0?1:0},
+ sigmoid:{f:x=>1/(1+Math.exp(-x)),d:y=>y*(1-y)}
+};
+const sigmoid=x=>1/(1+Math.exp(-x));
+/* ---------- datasets: points in [-1.2,1.2]^2, label 0/1 ---------- */
+const DATASETS={
+ '圓環':{desc:'內圈 vs 外環',gen(n,noise,rng){const pts=[];for(let i=0;i<n;i++){const y=i%2;const r=y?0.35+gauss(rng)*0.08:0.85+gauss(rng)*0.08;const a=rng()*2*Math.PI;pts.push({x:r*Math.cos(a)+gauss(rng)*noise*0.3,y:r*Math.sin(a)+gauss(rng)*noise*0.3,label:y});}return pts;}},
+ '螺旋':{desc:'雙螺旋交纏',gen(n,noise,rng){const pts=[];for(let i=0;i<n;i++){const y=i%2;const t=rng()*2.6;const r=0.12+t*0.32;const a=t*2.2+(y?Math.PI:0);pts.push({x:r*Math.cos(a)+gauss(rng)*noise*0.25,y:r*Math.sin(a)+gauss(rng)*noise*0.25,label:y});}return pts;}},
+ 'XOR':{desc:'四象限異或',gen(n,noise,rng){const pts=[];for(let i=0;i<n;i++){const sx=rng()<0.5?-1:1,sy=rng()<0.5?-1:1;pts.push({x:sx*(0.25+rng()*0.7)+gauss(rng)*noise*0.3,y:sy*(0.25+rng()*0.7)+gauss(rng)*noise*0.3,label:(sx>0)!==(sy>0)?1:0});}return pts;}},
+ '月亮':{desc:'兩個交錯半月',gen(n,noise,rng){const pts=[];for(let i=0;i<n;i++){const y=i%2;const a=rng()*Math.PI;let x,yv;if(y===0){x=Math.cos(a)*0.85-0.1;yv=Math.sin(a)*0.7-0.15;}else{x=0.35-Math.cos(a)*0.85;yv=0.35-Math.sin(a)*0.7;}pts.push({x:x+gauss(rng)*noise*0.35,y:yv+gauss(rng)*noise*0.35,label:y});}return pts;}},
+ '高斯':{desc:'兩團高斯分布',gen(n,noise,rng){const pts=[];for(let i=0;i<n;i++){const y=i%2;const cx=y?0.55:-0.55,cy=y?0.45:-0.45;const s=0.28+noise*0.5;pts.push({x:cx+gauss(rng)*s,y:cy+gauss(rng)*s,label:y});}return pts;}}
+};
+function generateDataset(name,n,noise,seed){const d=DATASETS[name];if(!d)throw new Error('unknown dataset '+name);return d.gen(n,noise,mulberry32(seed==null?1234:seed));}
+/* ---------- MLP ---------- */
+function createNetwork(sizes,activation,seed){
+ const rng=mulberry32(seed==null?42:seed);const W=[],B=[];
+ for(let l=0;l<sizes.length-1;l++){const fanIn=sizes[l],fanOut=sizes[l+1];
+  const scale=activation==='relu'?Math.sqrt(2/fanIn):Math.sqrt(1/fanIn);
+  const m=[];for(let i=0;i<fanOut;i++){const row=[];for(let j=0;j<fanIn;j++)row.push(gauss(rng)*scale);m.push(row);}
+  W.push(m);B.push(new Array(fanOut).fill(0));}
+ return{sizes:sizes.slice(),activation:activation||'tanh',W,B};
+}
+function forward(net,input){
+ const act=ACTIVATIONS[net.activation];const As=[input.slice()],Zs=[];
+ let a=input;
+ for(let l=0;l<net.W.length;l++){const last=l===net.W.length-1;const z=[],next=[];
+  for(let i=0;i<net.W[l].length;i++){let s=net.B[l][i];for(let j=0;j<a.length;j++)s+=net.W[l][i][j]*a[j];z.push(s);next.push(last?sigmoid(s):act.f(s));}
+  Zs.push(z);As.push(next);a=next;}
+ return{output:a[0],As,Zs};
+}
+function predict(net,x,y){return forward(net,[x,y]).output;}
+function lossAndAccuracy(net,data){
+ let loss=0,correct=0;
+ for(const p of data){const o=Math.min(1-1e-9,Math.max(1e-9,predict(net,p.x,p.y)));
+  loss+=-(p.label*Math.log(o)+(1-p.label)*Math.log(1-o));
+  if((o>=0.5?1:0)===p.label)correct++;}
+ return{loss:data.length?loss/data.length:0,accuracy:data.length?correct/data.length:0};
+}
+/* one SGD epoch: shuffle, per-sample backprop, returns metrics after epoch */
+function trainEpoch(net,data,lr,rng){
+ rng=rng||Math.random;const act=ACTIVATIONS[net.activation];
+ const order=data.map((_,i)=>i);
+ for(let i=order.length-1;i>0;i--){const j=Math.floor(rng()*(i+1));[order[i],order[j]]=[order[j],order[i]];}
+ for(const idx of order){const p=data[idx];
+  const{output,As,Zs}=forward(net,[p.x,p.y]);
+  // output delta for BCE+sigmoid simplifies to (o - y)
+  let delta=[output-p.label];
+  for(let l=net.W.length-1;l>=0;l--){
+   const prevA=As[l];const gradW=net.W[l].map((row,i)=>row.map((_,j)=>delta[i]*prevA[j]));
+   let prevDelta=null;
+   if(l>0){prevDelta=new Array(prevA.length).fill(0);
+    for(let j=0;j<prevA.length;j++){let s=0;for(let i=0;i<delta.length;i++)s+=net.W[l][i][j]*delta[i];
+     prevDelta[j]=s*act.d(prevA[j],Zs[l-1][j]);}}
+   for(let i=0;i<net.W[l].length;i++){for(let j=0;j<prevA.length;j++)net.W[l][i][j]-=lr*gradW[i][j];net.B[l][i]-=lr*delta[i];}
+   delta=prevDelta;}
+ }
+ return lossAndAccuracy(net,data);
+}
+function paramCount(net){let c=0;for(let l=0;l<net.W.length;l++)c+=net.W[l].length*(net.W[l][0].length+1);return c;}
+/* ---------- app state ---------- */
+const state={dataset:'圓環',layers:2,neurons:6,lr:0.1,activation:'tanh',noise:0.1,n:200,
+ epoch:0,playing:false,data:[],net:null,history:[],seed:42,rng:mulberry32(7)};
+function sizes(){const s=[2];for(let i=0;i<state.layers;i++)s.push(state.neurons);s.push(1);return s;}
+function reset(keepData){
+ if(!keepData)state.data=generateDataset(state.dataset,state.n,state.noise,1234);
+ state.net=createNetwork(sizes(),state.activation,state.seed);
+ state.epoch=0;state.history=[];state.rng=mulberry32(7);
+ const m=lossAndAccuracy(state.net,state.data);state.history.push({epoch:0,loss:m.loss,accuracy:m.accuracy});
+ render();return state.net;
+}
+function stepEpochs(k){let m=null;for(let i=0;i<k;i++){m=trainEpoch(state.net,state.data,state.lr,state.rng);state.epoch++;
+ if(state.epoch%2===0||i===k-1)state.history.push({epoch:state.epoch,loss:m.loss,accuracy:m.accuracy});}
+ render();return m;}
+function setDataset(name){if(!DATASETS[name])return false;state.dataset=name;reset(false);syncDsButtons();return true;}
+function setArchitecture(layers,neurons){state.layers=layers;state.neurons=neurons;reset(true);}
+/* ---------- rendering (null-guarded for jsdom) ---------- */
+const $=id=>document.getElementById(id);
+const _ctxCache={};function ctxOf(id){if(id in _ctxCache)return _ctxCache[id];const c=$(id);let ctx=null;try{ctx=c?c.getContext('2d'):null;}catch(e){ctx=null;}return _ctxCache[id]=ctx;}
+const RANGE=1.25;
+function render(){
+ const m=state.history[state.history.length-1]||{loss:0,accuracy:0};
+ if($('stEpoch'))$('stEpoch').textContent=state.epoch;
+ if($('stLoss'))$('stLoss').textContent=m.loss.toFixed(3);
+ if($('stAcc'))$('stAcc').textContent=(m.accuracy*100).toFixed(1)+'%';
+ if($('stParams'))$('stParams').textContent=paramCount(state.net);
+ drawBoard();drawChart();drawNet();
+}
+function drawBoard(){const ctx=ctxOf('board');if(!ctx)return;const c=$('board'),W=c.width,H=c.height;
+ const cells=56,cw=W/cells,ch=H/cells;
+ for(let i=0;i<cells;i++)for(let j=0;j<cells;j++){
+  const x=-RANGE+2*RANGE*(i+0.5)/cells, y=RANGE-2*RANGE*(j+0.5)/cells;
+  const p=predict(state.net,x,y);
+  // blend blue(62,198,224) -> dark -> orange(255,159,67)
+  const r=Math.round(20+p*235),g=Math.round(30+Math.abs(p-0.5)*2*60+(p>0.5?60:120)*(1-Math.abs(p-0.5)*2)),b=Math.round(50+(1-p)*174);
+  ctx.fillStyle=`rgba(${r},${Math.min(200,g)},${b},${0.25+Math.abs(p-0.5)*0.9})`;
+  ctx.fillRect(i*cw,j*ch,cw+1,ch+1);}
+ ctx.strokeStyle='rgba(255,255,255,.15)';ctx.beginPath();
+ ctx.moveTo(W/2,0);ctx.lineTo(W/2,H);ctx.moveTo(0,H/2);ctx.lineTo(W,H/2);ctx.stroke();
+ for(const p of state.data){const px=(p.x+RANGE)/(2*RANGE)*W,py=(RANGE-p.y)/(2*RANGE)*H;
+  ctx.beginPath();ctx.arc(px,py,4.5,0,7);ctx.fillStyle=p.label?'#ff9f43':'#3ec6e0';ctx.fill();
+  ctx.lineWidth=1.4;ctx.strokeStyle='rgba(0,0,0,.65)';ctx.stroke();}
+}
+function drawChart(){const ctx=ctxOf('chart');if(!ctx)return;const c=$('chart'),W=c.width,H=c.height,pad=28;
+ ctx.clearRect(0,0,W,H);ctx.strokeStyle='#263352';ctx.strokeRect(pad,8,W-pad-8,H-pad-8);
+ const h=state.history;if(h.length<2)return;
+ const maxLoss=Math.max(0.7,...h.map(p=>p.loss));
+ const line=(get,max,color)=>{ctx.beginPath();ctx.strokeStyle=color;ctx.lineWidth=2;
+  h.forEach((p,i)=>{const x=pad+(W-pad-8)*i/(h.length-1),y=8+(H-pad-8)*(1-get(p)/max);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});ctx.stroke();};
+ line(p=>p.loss,maxLoss,'#ff9f43');line(p=>p.accuracy,1,'#2fbf9b');
+ ctx.fillStyle='#9aa7c2';ctx.font='12px system-ui';
+ ctx.fillText('loss ≤ '+maxLoss.toFixed(2),pad+4,20);ctx.fillText('epoch '+state.epoch,W-90,H-8);
+}
+function drawNet(){const ctx=ctxOf('net');if(!ctx)return;const c=$('net'),W=c.width,H=c.height;
+ ctx.clearRect(0,0,W,H);const net=state.net,L=net.sizes.length;
+ const pos=net.sizes.map((n,l)=>{const x=50+(W-100)*l/(L-1);const arr=[];
+  for(let i=0;i<n;i++)arr.push({x,y:n===1?H/2:36+(H-72)*i/(n-1)});return arr;});
+ for(let l=0;l<L-1;l++)for(let i=0;i<net.sizes[l+1];i++)for(let j=0;j<net.sizes[l];j++){
+  const w=net.W[l][i][j];ctx.beginPath();ctx.moveTo(pos[l][j].x,pos[l][j].y);ctx.lineTo(pos[l+1][i].x,pos[l+1][i].y);
+  ctx.strokeStyle=w>=0?'rgba(255,159,67,.75)':'rgba(62,198,224,.75)';ctx.lineWidth=Math.min(6,0.4+Math.abs(w)*1.6);ctx.stroke();}
+ const labels=['x','y'];
+ pos.forEach((layer,l)=>layer.forEach((p,i)=>{ctx.beginPath();
+  const bias=l===0?0:net.B[l-1][i];const r=11+Math.min(9,Math.abs(bias)*5);
+  ctx.arc(p.x,p.y,r,0,7);ctx.fillStyle='#1d2947';ctx.fill();ctx.lineWidth=2;ctx.strokeStyle='#8fb0ff';ctx.stroke();
+  ctx.fillStyle='#e8ecf6';ctx.font='11px system-ui';ctx.textAlign='center';
+  ctx.fillText(l===0?labels[i]:(l===L-1?'ŷ':''),p.x,p.y+4);}));
+ ctx.textAlign='left';
+}
+/* ---------- UI wiring ---------- */
+let timer=null;
+function setPlaying(on){state.playing=on;const b=$('btnPlay');
+ if(b)b.textContent=on?'⏸ 暫停':'▶ 開始訓練';
+ if(on&&!timer)timer=setInterval(()=>stepEpochs(3),50);
+ if(!on&&timer){clearInterval(timer);timer=null;}}
+function syncDsButtons(){document.querySelectorAll('#dsRow button').forEach(b=>b.classList.toggle('on',b.dataset.ds===state.dataset));}
+function init(){
+ const row=$('dsRow');
+ Object.keys(DATASETS).forEach(name=>{const b=document.createElement('button');b.textContent=name;b.dataset.ds=name;
+  b.title=DATASETS[name].desc;b.addEventListener('click',()=>setDataset(name));row.appendChild(b);});
+ $('btnPlay').addEventListener('click',()=>setPlaying(!state.playing));
+ $('btnStep').addEventListener('click',()=>stepEpochs(1));
+ $('btnStep10').addEventListener('click',()=>stepEpochs(50));
+ $('btnReset').addEventListener('click',()=>{state.seed=(state.seed*1103515245+12345)%100000;reset(false);});
+ $('selLayers').addEventListener('change',e=>setArchitecture(+e.target.value,state.neurons));
+ $('rngNeurons').addEventListener('input',e=>{$('vNeurons').textContent=e.target.value;setArchitecture(state.layers,+e.target.value);});
+ $('rngLr').addEventListener('input',e=>{state.lr=Math.pow(10,+e.target.value);$('vLr').textContent=state.lr.toFixed(2);});
+ $('selAct').addEventListener('change',e=>{state.activation=e.target.value;reset(true);});
+ $('rngNoise').addEventListener('input',e=>{state.noise=+e.target.value;$('vNoise').textContent=state.noise.toFixed(2);reset(false);});
+ $('selN').addEventListener('change',e=>{state.n=+e.target.value;reset(false);});
+ reset(false);syncDsButtons();
+}
+init(); // script is at end of body: DOM above is parsed
+window.__app={state,DATASETS,ACTIVATIONS,mulberry32,gauss,generateDataset,createNetwork,forward,predict,
+ lossAndAccuracy,trainEpoch,paramCount,reset,stepEpochs,setDataset,setArchitecture,setPlaying,sizes};
+</script></body></html>
